@@ -263,6 +263,8 @@ pub enum DataKey {
     Verifier(Address),
     Role(Role, Address),
     Campaign(u64),
+    // Issue #203: lightweight status entry to avoid full Campaign deserialization
+    CampaignStatus(u64),
     Contribution(u64, Address),
     // Issue #27: sponsor matching pools
     SponsorPool(u64, Address),

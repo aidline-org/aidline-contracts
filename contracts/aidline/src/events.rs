@@ -90,6 +90,18 @@ impl CampaignCancelledWithReason {
     }
 }
 
+/// Emitted when a settled campaign and its auxiliary storage records are archived (#188).
+pub struct CampaignArchived {
+    pub campaign_id: u64,
+}
+
+impl CampaignArchived {
+    pub fn publish(&self, env: &Env) {
+        env.events()
+            .publish((symbol_short!("archived"), self.campaign_id), ());
+    }
+}
+
 pub struct Refunded {
     pub campaign_id: u64,
     pub donor: Address,

@@ -514,3 +514,232 @@ fn cancelling_funded_campaign_uses_standard_refund_flow() {
     assert_eq!(s.client.refundable_amount(&id, &donor), 500);
     assert_eq!(s.client.refund(&donor, &id), 500);
 }
+
+// ─── Issue #203: Lightweight get_campaign_status view ────────────────────────
+
+#[test]
+fn get_campaign_status_matches_lifecycle_states_and_rejects_unknown() {
+    let s = Setup::new();
+
+    assert_eq!(
+        s.client.try_get_campaign_status(&999),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    // Active
+    let active_id = s.campaign();
+    assert_eq!(
+        s.client.get_campaign_status(&active_id),
+        CampaignStatus::Active
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&active_id),
+        s.client.get_campaign(&active_id).status
+    );
+
+    // Completed
+    let completed_id = s.campaign();
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &completed_id, &1_000);
+    s.client.approve_milestone(&completed_id, &s.proof());
+    s.client.approve_milestone(&completed_id, &s.proof());
+    s.client.approve_milestone(&completed_id, &s.proof());
+    assert_eq!(
+        s.client.get_campaign_status(&completed_id),
+        CampaignStatus::Completed
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&completed_id),
+        s.client.get_campaign(&completed_id).status
+    );
+
+    // Cancelled
+    let cancelled_id = s.campaign();
+    s.client.cancel_campaign(&s.creator, &cancelled_id);
+    assert_eq!(
+        s.client.get_campaign_status(&cancelled_id),
+        CampaignStatus::Cancelled
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&cancelled_id),
+        s.client.get_campaign(&cancelled_id).status
+    );
+
+    // Expired active campaign still reports stored Active status (matching get_campaign().status)
+    s.pass_deadline();
+    assert_eq!(
+        s.client.get_campaign_status(&active_id),
+        s.client.get_campaign(&active_id).status
+    );
+    assert_eq!(
+        s.client.effective_status(&active_id),
+        CampaignStatus::Expired
+    );
+
+    // Verify lightweight status lookup consumes fewer CPU instructions and memory bytes
+    // than loading and deserializing the full Campaign struct.
+    s.env.cost_estimate().budget().reset_default();
+    let _ = s.client.get_campaign_status(&completed_id);
+    let status_cpu = s.env.cost_estimate().budget().cpu_instruction_cost();
+    let status_mem = s.env.cost_estimate().budget().memory_bytes_cost();
+
+    s.env.cost_estimate().budget().reset_default();
+    let _ = s.client.get_campaign(&completed_id);
+    let full_cpu = s.env.cost_estimate().budget().cpu_instruction_cost();
+    let full_mem = s.env.cost_estimate().budget().memory_bytes_cost();
+
+    assert!(status_cpu < full_cpu);
+    assert!(status_mem < full_mem);
+}
+
+// ─── Issue #188: Campaign archiving and dead-state pruning ───────────────────
+
+#[test]
+fn archive_campaign_cleans_completed_campaign_storage() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://archive-completed"),
+        &(now + 30 * DAY),
+        &vec![&s.env, 300, 700],
+        &vec![&s.env, now + 10 * DAY, now + 20 * DAY],
+    );
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_status(&id), CampaignStatus::Completed);
+
+    // Permissionless archival succeeds and emits CampaignArchived.
+    s.client.mock_auths(&[]).archive_campaign(&id);
+    assert!(!s.env.events().all().events().is_empty());
+
+    assert_eq!(
+        s.client.try_get_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+    assert_eq!(
+        s.client.try_get_campaign_status(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    s.env.as_contract(&s.client.address, || {
+        let p = s.env.storage().persistent();
+        assert!(!p.has(&DataKey::Campaign(id)));
+        assert!(!p.has(&DataKey::CampaignStatus(id)));
+        assert!(!p.has(&DataKey::CampaignDonors(id)));
+        assert!(!p.has(&DataKey::CampaignStart(id)));
+        assert!(!p.has(&DataKey::MilestoneDueDates(id)));
+        assert!(!p.has(&DataKey::MilestoneApprovals(id, 0)));
+        assert!(!p.has(&DataKey::MilestoneApprovalProofs(id, 0)));
+        assert!(!p.has(&DataKey::Contribution(id, donor.clone())));
+        assert!(!p.has(&DataKey::UnmatchedDonation(id, donor.clone())));
+    });
+}
+
+#[test]
+fn archive_campaign_rejects_active_and_unsettled_campaigns() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+
+    // Unknown campaign fails with CampaignNotFound.
+    assert_eq!(
+        s.client.try_archive_campaign(&999),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    // Active unfunded campaign fails with CampaignNotActive.
+    let active_id = s.campaign();
+    assert_eq!(
+        s.client.try_archive_campaign(&active_id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Active funded campaign fails with CampaignNotActive.
+    let d1 = s.donor(500);
+    let d2 = s.donor(500);
+    s.client.donate(&d1, &active_id, &500);
+    s.client.donate(&d2, &active_id, &500);
+    assert_eq!(
+        s.client.try_archive_campaign(&active_id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Cancelled funded campaign cannot be archived while any donor still has unrefunded escrow.
+    s.client.cancel_campaign(&s.creator, &active_id);
+    assert_eq!(
+        s.client.try_archive_campaign(&active_id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    s.client.refund(&d1, &active_id);
+    assert_eq!(
+        s.client.try_archive_campaign(&active_id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Once 100% of donors have refunded, archival succeeds and prunes all state.
+    s.client.refund(&d2, &active_id);
+    s.client.archive_campaign(&active_id);
+    s.env.as_contract(&s.client.address, || {
+        let p = s.env.storage().persistent();
+        assert!(!p.has(&DataKey::Campaign(active_id)));
+        assert!(!p.has(&DataKey::CampaignStatus(active_id)));
+        assert!(!p.has(&DataKey::CampaignDonors(active_id)));
+    });
+
+    // Cancelled unfunded campaign (raised == 0) can be archived immediately.
+    let unfunded_id = s.campaign();
+    s.client.cancel_campaign(&s.creator, &unfunded_id);
+    s.client.archive_campaign(&unfunded_id);
+    assert_eq!(
+        s.client.try_get_campaign(&unfunded_id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    // Completed campaign with unclaimed streamed payout cannot be archived until claimed.
+    let stream_id = s.client.create_campaign_with_streams(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://archive-stream"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 1_000],
+        &vec![&s.env, 10],
+    );
+    let sd = s.donor(1_000);
+    s.client.donate(&sd, &stream_id, &1_000);
+    s.client.approve_milestone(&stream_id, &s.proof());
+    assert_eq!(
+        s.client.get_campaign_status(&stream_id),
+        CampaignStatus::Completed
+    );
+    assert_eq!(
+        s.client.try_archive_campaign(&stream_id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    s.env
+        .ledger()
+        .set_timestamp(s.env.ledger().timestamp() + 10 * DAY);
+    assert_eq!(s.client.claim_streamed(&stream_id), 1_000);
+    s.client.archive_campaign(&stream_id);
+    assert_eq!(
+        s.client.try_get_campaign(&stream_id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+}

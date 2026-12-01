@@ -179,7 +179,7 @@ fn role_entry_ttl_is_extended_on_write_and_read() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 10 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 65 * 17_280);
     let aged_ttl = s.env.as_contract(&s.client.address, || {
         s.env.storage().persistent().get_ttl(&key)
     });

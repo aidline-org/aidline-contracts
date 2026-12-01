@@ -32,6 +32,7 @@ fn every_persistent_key_is_extended_by_the_call_that_writes_it() {
     let s = Setup::new();
     let id = s.campaign();
     assert_extended(&s, DataKey::Campaign(id));
+    assert_extended(&s, DataKey::CampaignStatus(id));
     assert_extended(&s, DataKey::Verifier(s.verifier.clone()));
     assert_extended(&s, DataKey::AllowedToken(s.token.address.clone()));
 
@@ -94,7 +95,7 @@ fn reads_of_verifier_contribution_and_allowlist_extend_their_entries() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 10 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 65 * 17_280);
 
     let verifier_key = DataKey::Verifier(s.verifier.clone());
     let contribution_key = DataKey::Contribution(id, donor.clone());
@@ -121,7 +122,7 @@ fn is_verifier_extends_ttl_to_persistent_bump_and_ignores_unknown() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 10 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 65 * 17_280);
 
     let verifier_key = DataKey::Verifier(s.verifier.clone());
     let unknown_key = DataKey::Verifier(unknown.clone());
@@ -204,7 +205,7 @@ fn campaign_calls_extend_the_instance_entry() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 5 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 16 * 17_280);
     let before = s
         .env
         .as_contract(&s.client.address, || s.env.storage().instance().get_ttl());
@@ -231,7 +232,7 @@ fn instance_ttl(s: &Setup) -> u32 {
 fn age_instance(s: &Setup) {
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 2 * DAY_IN_LEDGERS);
+        .set_sequence_number(s.env.ledger().sequence() + 16 * DAY_IN_LEDGERS);
     assert!(instance_ttl(s) < INSTANCE_THRESHOLD);
 }
 
@@ -406,9 +407,18 @@ fn bump_campaign_ttl_is_permissionless_and_renews_the_campaign() {
     let donor = s.donor(1_000);
     s.client.donate(&donor, &id, &300);
 
+    // Advance 65 days overall while keeping the instance alive via pause/unpause
+    // so both persistent entries (<60d) and instance (<15d) fall below thresholds.
+    for _ in 0..2 {
+        s.env
+            .ledger()
+            .set_sequence_number(s.env.ledger().sequence() + ledgers(20));
+        s.client.pause();
+        s.client.unpause();
+    }
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + ledgers(10));
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(25));
     let campaign_key = DataKey::Campaign(id);
     let donors_key = DataKey::CampaignDonors(id);
     for key in [&campaign_key, &donors_key] {
@@ -447,4 +457,44 @@ fn repeated_bumps_keep_a_two_year_campaign_alive() {
         s.client.bump_campaign_ttl(&id);
     }
     assert_eq!(s.client.get_campaign(&id).id, id);
+}
+
+/// Issue #199: verify Stellar protocol TTL constants and threshold-gated extensions.
+#[test]
+fn ttl_constants_and_thresholds_align_with_stellar_protocol() {
+    use crate::storage::{INSTANCE_BUMP, PERSISTENT_BUMP};
+
+    assert_eq!(INSTANCE_BUMP, 30 * DAY_IN_LEDGERS);
+    assert_eq!(INSTANCE_THRESHOLD, 15 * DAY_IN_LEDGERS);
+    assert_eq!(PERSISTENT_BUMP, 120 * DAY_IN_LEDGERS);
+    assert_eq!(PERSISTENT_THRESHOLD, 60 * DAY_IN_LEDGERS);
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let campaign_key = DataKey::Campaign(id);
+
+    // Above threshold (10 days aged: instance=20d >= 15d, persistent=110d >= 60d):
+    // reads should be no-ops for TTL extension.
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(10));
+    let inst_before = instance_ttl(&s);
+    let camp_before = ttl(&s, &campaign_key);
+    assert!(inst_before >= INSTANCE_THRESHOLD);
+    assert!(camp_before >= PERSISTENT_THRESHOLD);
+
+    s.client.get_campaign(&id);
+    assert_eq!(instance_ttl(&s), inst_before);
+    assert_eq!(ttl(&s, &campaign_key), camp_before);
+
+    // Drop instance below 15d (advance +6d -> 14d left < 15d); read extends instance to 30d,
+    // while persistent (104d >= 60d) still does not extend.
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(6));
+    assert!(instance_ttl(&s) < INSTANCE_THRESHOLD);
+    assert!(ttl(&s, &campaign_key) >= PERSISTENT_THRESHOLD);
+    s.client.get_campaign(&id);
+    assert_eq!(instance_ttl(&s), INSTANCE_BUMP);
+    assert_eq!(ttl(&s, &campaign_key), PERSISTENT_BUMP - ledgers(16));
 }

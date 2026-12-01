@@ -31,11 +31,11 @@ pub use types::{
 
 use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
-    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignCancelled,
-    CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn, CancelVoted, ContractPaused,
-    ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated, EmergencyAdvanceReleased,
-    MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved, MilestoneBlocked,
-    MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
+    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignArchived,
+    CampaignCancelled, CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn,
+    CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated,
+    EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved,
+    MilestoneBlocked, MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
     PlatformFeeUpdated, PledgeCancelled, PledgeCreated, PledgePulled, PledgeSettlement,
     PledgeSkipped, Refunded, RoleGranted, RoleRevoked, SlasherChanged, SponsorPoolDeposited,
     SponsorPoolReturned, StreamClaimed, TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted,
@@ -1896,6 +1896,7 @@ impl Aidline {
 
         let prev = storage::contribution(&env, campaign_id, &sponsor);
         storage::set_contribution(&env, campaign_id, &sponsor, prev + matched_amount);
+        storage::add_campaign_donor(&env, campaign_id, &sponsor);
 
         MatchingApplied {
             campaign_id,
@@ -2684,6 +2685,55 @@ impl Aidline {
         Ok(())
     }
 
+    /// Archives a finalized campaign and removes its persistent storage records (#188).
+    ///
+    /// Permissionless once the campaign is fully settled: either `Completed` (with
+    /// no unclaimed streamed payouts) or `Cancelled` with zero remaining unreleased
+    /// escrow (all donor/sponsor refunds and vested stream claims completed).
+    /// Emits [`CampaignArchived`].
+    ///
+    /// # Errors
+    /// - [`Error::MigrationPending`]: schema migration is pending.
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    /// - [`Error::CampaignNotActive`]: campaign is still active or has unsettled
+    ///   escrow or unclaimed streamed payouts.
+    pub fn archive_campaign(env: Env, campaign_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
+        let campaign = storage::campaign(&env, campaign_id)?;
+
+        match campaign.status {
+            CampaignStatus::Active | CampaignStatus::Expired => {
+                return Err(Error::CampaignNotActive);
+            }
+            CampaignStatus::Completed | CampaignStatus::Cancelled => {}
+        }
+
+        for index in 0..campaign.milestones_released {
+            if let Some(stream) = storage::stream(&env, campaign_id, index)
+                && stream.claimed < stream.total
+            {
+                return Err(Error::CampaignNotActive);
+            }
+        }
+
+        if campaign.status == CampaignStatus::Cancelled {
+            let unreleased =
+                campaign.raised - campaign.released + storage::slashed_recovery(&env, campaign_id);
+            if unreleased > 0 {
+                let donors = storage::campaign_donors(&env, campaign_id);
+                for donor in donors.iter() {
+                    if storage::contribution(&env, campaign_id, &donor) > 0 {
+                        return Err(Error::CampaignNotActive);
+                    }
+                }
+            }
+        }
+
+        storage::remove_campaign_state(&env, campaign_id, campaign.milestones.len());
+        CampaignArchived { campaign_id }.publish(&env);
+        Ok(())
+    }
+
     /// Returns the donor's pro rata share of unreleased escrow funds.
     ///
     /// A refund is available when the campaign is cancelled, past its
@@ -2779,6 +2829,7 @@ impl Aidline {
         let amount = numerator / campaign.raised;
 
         storage::set_contribution(env, campaign_id, donor, 0);
+        storage::set_unmatched_donation(env, campaign_id, donor, 0);
         Ok((campaign, amount))
     }
 
@@ -3040,6 +3091,15 @@ impl Aidline {
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     pub fn get_campaign(env: Env, campaign_id: u64) -> Result<Campaign, Error> {
         storage::campaign(&env, campaign_id)
+    }
+
+    /// Returns the stored [`CampaignStatus`] of `campaign_id` without
+    /// deserializing the full [`Campaign`] struct (#203).
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_status(env: Env, campaign_id: u64) -> Result<CampaignStatus, Error> {
+        storage::campaign_status(&env, campaign_id)
     }
 
     /// Returns the remaining amount needed to reach the campaign goal (`goal - raised`).

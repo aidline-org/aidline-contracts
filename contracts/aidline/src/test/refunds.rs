@@ -181,3 +181,70 @@ fn missing_campaign_errors() {
         Err(Ok(Error::CampaignNotFound))
     );
 }
+
+#[test]
+fn refund_removes_contribution_and_unmatched_keys_from_persistent_storage() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(1_000);
+    let relayer_donor = s.donor(1_000);
+    let rollover_donor = s.donor(1_000);
+    let target_id = s.campaign();
+
+    s.client.donate(&donor, &id, &300);
+    s.client.donate(&relayer_donor, &id, &200);
+    s.client.donate(&rollover_donor, &id, &100);
+
+    let keys = [
+        (
+            donor.clone(),
+            DataKey::Contribution(id, donor.clone()),
+            DataKey::UnmatchedDonation(id, donor.clone()),
+        ),
+        (
+            relayer_donor.clone(),
+            DataKey::Contribution(id, relayer_donor.clone()),
+            DataKey::UnmatchedDonation(id, relayer_donor.clone()),
+        ),
+        (
+            rollover_donor.clone(),
+            DataKey::Contribution(id, rollover_donor.clone()),
+            DataKey::UnmatchedDonation(id, rollover_donor.clone()),
+        ),
+    ];
+
+    // Before refund, persistent storage holds both contribution and unmatched donation keys.
+    s.env.as_contract(&s.client.address, || {
+        for (_, contrib_key, unmatched_key) in &keys {
+            assert!(s.env.storage().persistent().has(contrib_key));
+            assert!(s.env.storage().persistent().has(unmatched_key));
+        }
+    });
+
+    s.client.cancel_campaign(&s.creator, &id);
+
+    assert_eq!(s.client.refund(&donor, &id), 300);
+    assert_eq!(s.client.refund_for(&relayer_donor, &id), 200);
+    assert_eq!(
+        s.client.rollover_refund(&rollover_donor, &id, &target_id),
+        100
+    );
+
+    // After refund / refund_for / rollover_refund, all source contribution keys are deleted.
+    s.env.as_contract(&s.client.address, || {
+        for (_, contrib_key, unmatched_key) in &keys {
+            assert!(!s.env.storage().persistent().has(contrib_key));
+            assert!(!s.env.storage().persistent().has(unmatched_key));
+        }
+    });
+
+    // Querying contribution_of returns 0 and does not recreate any persistent key.
+    for (addr, contrib_key, _) in &keys {
+        assert_eq!(s.client.contribution_of(&id, addr), 0);
+        s.env.as_contract(&s.client.address, || {
+            assert!(!s.env.storage().persistent().has(contrib_key));
+        });
+    }
+}
