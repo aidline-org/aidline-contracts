@@ -3105,6 +3105,15 @@ impl Aidline {
         storage::campaign(&env, campaign_id)
     }
 
+    /// Returns only the [`CampaignStatus`] for `campaign_id` without exposing
+    /// the full [`Campaign`] struct to callers.
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_status(env: Env, campaign_id: u64) -> Result<CampaignStatus, Error> {
+        Ok(storage::campaign(&env, campaign_id)?.status)
+    }
+
     /// Returns the remaining amount needed to reach the campaign goal (`goal - raised`).
     ///
     /// Returns `0` if the campaign goal has already been reached or exceeded.
