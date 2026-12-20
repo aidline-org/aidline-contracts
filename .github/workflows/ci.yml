@@ -53,7 +53,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload WASM build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aidline-wasm
           path: |
@@ -67,7 +67,7 @@ jobs:
             --output-dir packages/aidline-bindings \
             --overwrite
       - name: Upload TypeScript bindings artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aidline-typescript-bindings
           path: packages/aidline-bindings
