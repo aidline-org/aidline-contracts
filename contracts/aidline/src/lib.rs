@@ -2682,6 +2682,9 @@ impl Aidline {
         Self::ensure_current_schema(&env)?;
         let mut campaign = storage::campaign(&env, campaign_id)?;
         campaign.verifier.require_auth();
+        if campaign.threshold > 1 {
+            return Err(Error::Unauthorized);
+        }
 
         if storage::is_paused(&env) {
             return Err(Error::Paused);

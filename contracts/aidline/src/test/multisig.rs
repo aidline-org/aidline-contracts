@@ -242,6 +242,37 @@ fn any_assigned_multisig_verifier_can_reject_a_milestone() {
 }
 
 #[test]
+fn multisig_emergency_campaign_cannot_fast_track_without_threshold() {
+    let s = Setup::new();
+    let v2 = Address::generate(&s.env);
+    let v3 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+    s.client.add_verifier(&s.admin, &v3);
+
+    let verifiers = vec![&s.env, s.verifier.clone(), v2, v3];
+    let id = s.client.create_multisig_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &verifiers,
+        &2,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://multisig-emergency"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 300, 700],
+    );
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+
+    assert_eq!(
+        s.client.try_emergency_fast_track(&id),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(s.client.get_campaign(&id).released, 0);
+    assert_eq!(s.token.balance(&s.beneficiary), 0);
+}
+
+#[test]
 fn single_verifier_campaign_works_unchanged() {
     let s = Setup::new();
     let id = s.campaign(); // 3 milestones: 300, 300, 400
