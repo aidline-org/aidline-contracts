@@ -54,6 +54,12 @@ fn metadata_update_validates_uri_bounds_and_cancelled_status() {
         Err(Ok(Error::InvalidMetadataUri))
     );
 
+    let blank_uri = String::from_str(&s.env, " \t\n");
+    assert_eq!(
+        s.client.try_update_metadata(&id, &blank_uri),
+        Err(Ok(Error::InvalidMetadataUri))
+    );
+
     // 501-byte URI rejected (> MAX_URI_LENGTH)
     let too_long_uri = String::from_str(&s.env, &"a".repeat(501));
     assert_eq!(

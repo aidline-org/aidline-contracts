@@ -346,7 +346,7 @@ pub enum Error {
     /// - **Resolution:** Pass a `stream_days` vector with exactly one `u32` duration entry per milestone (`0` for lump sum).
     InvalidStream = 56,
 
-    /// Milestone `proof_uri` is empty or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
+    /// Milestone `proof_uri` is empty, whitespace-only, or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
     ///
     /// - **HTTP/RPC equivalence:** `400 Bad Request` / `422 Unprocessable Entity`.
     /// - **Resolution:** Supply a non-empty `proof_uri` between `1` and `500` bytes.
@@ -358,7 +358,7 @@ pub enum Error {
     /// - **Resolution:** Use a valid code: `1` (`IncompleteWork`), `2` (`FraudDetected`), `3` (`InsufficientProof`), or `4` (`BudgetExceeded`).
     InvalidRejectionReason = 58,
 
-    /// Campaign `metadata_uri` is empty (on creation or update) or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
+    /// Campaign `metadata_uri` is empty or whitespace-only (on creation or update), or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
     ///
     /// - **HTTP/RPC equivalence:** `400 Bad Request` / `422 Unprocessable Entity`.
     /// - **Resolution:** Provide a non-empty `metadata_uri` between 1 and 500 bytes on creation or update.

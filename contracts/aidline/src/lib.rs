@@ -67,6 +67,15 @@ pub const MAX_PROOF_URI_LENGTH: u32 = MAX_URI_LENGTH;
 /// Maximum length in bytes for campaign metadata URIs.
 pub const MAX_METADATA_URI_LENGTH: u32 = MAX_URI_LENGTH;
 
+fn is_blank_or_invalid_uri(uri: &String) -> bool {
+    uri.is_empty()
+        || uri.len() > MAX_URI_LENGTH
+        || uri
+            .to_bytes()
+            .iter()
+            .all(|byte| !byte.is_ascii() || byte.is_ascii_whitespace() || byte.is_ascii_control())
+}
+
 /// Minimum donation amount accepted by the contract to eliminate storage dust spam.
 pub const MIN_DONATION_AMOUNT: i128 = 10;
 /// Maximum matching ratio (100 % = 10 000 bps).
@@ -1179,7 +1188,7 @@ impl Aidline {
         if options.min_donation < 0 {
             return Err(Error::InvalidAmount);
         }
-        if metadata_uri.is_empty() || metadata_uri.len() > MAX_URI_LENGTH {
+        if is_blank_or_invalid_uri(&metadata_uri) {
             return Err(Error::InvalidMetadataUri);
         }
         if options.verifiers.contains(&creator)
@@ -1832,7 +1841,8 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
-    /// - [`Error::InvalidMetadataUri`]: `new_metadata_uri` is empty.
+    /// - [`Error::InvalidMetadataUri`]: `new_metadata_uri` is empty or contains
+    ///   only whitespace or control characters.
     /// - [`Error::UriTooLong`]: `new_metadata_uri` exceeds [`MAX_URI_LENGTH`] bytes.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`]: campaign is not currently active.
@@ -1853,6 +1863,10 @@ impl Aidline {
         }
         if new_metadata_uri.len() > MAX_URI_LENGTH {
             return Err(Error::UriTooLong);
+        }
+
+        if is_blank_or_invalid_uri(&new_metadata_uri) {
+            return Err(Error::InvalidMetadataUri);
         }
 
         if campaign.raised > 0 {
@@ -2812,7 +2826,8 @@ impl Aidline {
     /// identify and authorize which verifier is signing.
     ///
     /// # Errors
-    /// - [`Error::InvalidProofUri`]: `proof_uri` is empty or exceeds [`MAX_URI_LENGTH`] bytes.
+    /// - [`Error::InvalidProofUri`]: `proof_uri` is empty, whitespace-only, or
+    ///   exceeds [`MAX_URI_LENGTH`] bytes.
     /// - [`Error::Unauthorized`]: campaign has multiple verifiers requiring specific authorization.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::NotVerifier`]: the campaign's verifier is no longer registered.
@@ -2822,7 +2837,7 @@ impl Aidline {
     /// - [`Error::TokenTransferFailed`]: transferring the milestone payout or
     ///   platform fee failed (e.g. asset contract restrictions).
     pub fn approve_milestone(env: Env, campaign_id: u64, proof_uri: String) -> Result<i128, Error> {
-        if proof_uri.is_empty() || proof_uri.len() > MAX_URI_LENGTH {
+        if is_blank_or_invalid_uri(&proof_uri) {
             return Err(Error::InvalidProofUri);
         }
         let campaign = storage::campaign(&env, campaign_id)?;
@@ -2930,7 +2945,7 @@ impl Aidline {
         verifier: Address,
         proof_uri: String,
     ) -> Result<i128, Error> {
-        if proof_uri.is_empty() || proof_uri.len() > MAX_URI_LENGTH {
+        if is_blank_or_invalid_uri(&proof_uri) {
             return Err(Error::InvalidProofUri);
         }
         Self::ensure_current_schema(env)?;
