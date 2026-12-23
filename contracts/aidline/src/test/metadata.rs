@@ -54,11 +54,8 @@ fn metadata_update_validates_uri_bounds_and_cancelled_status() {
         Err(Ok(Error::InvalidMetadataUri))
     );
 
-    // 257-byte URI rejected (> MAX_URI_LENGTH)
-    let too_long_uri = String::from_str(
-        &s.env,
-        "https://example.com/very/long/metadata/path/that/exceeds/the/maximum/allowed/length/of/two/hundred/and/fifty/six/bytes/-----------------------------------------------------------------------------------------------------------------------------------------------",
-    );
+    // 501-byte URI rejected (> MAX_URI_LENGTH)
+    let too_long_uri = String::from_str(&s.env, &"a".repeat(501));
     assert_eq!(
         s.client.try_update_metadata(&id, &too_long_uri),
         Err(Ok(Error::UriTooLong))
@@ -71,6 +68,17 @@ fn metadata_update_validates_uri_bounds_and_cancelled_status() {
         s.client.try_update_metadata(&id, &valid_uri),
         Err(Ok(Error::CampaignNotActive))
     );
+}
+
+#[test]
+fn metadata_update_accepts_uri_at_shared_limit() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let max_uri = String::from_str(&s.env, &"a".repeat(500));
+
+    s.client.update_metadata(&id, &max_uri);
+
+    assert_eq!(s.client.get_campaign(&id).metadata_uri, max_uri);
 }
 
 #[test]

@@ -374,11 +374,8 @@ fn cancel_campaign_with_reason_validates_uri_length_and_existence() {
     let s = Setup::new();
     let id = s.campaign();
 
-    // 257-byte reason URI exceeds MAX_URI_LENGTH (256)
-    let long_reason = String::from_str(
-        &s.env,
-        "https://example.com/long-cancel-reason-uri-exceeding-two-hundred-and-fifty-six-bytes-limit-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding",
-    );
+    // 501-byte reason URI exceeds MAX_URI_LENGTH (500)
+    let long_reason = String::from_str(&s.env, &"a".repeat(501));
     assert_eq!(
         s.client
             .try_cancel_campaign_with_reason(&s.creator, &id, &long_reason),
@@ -453,11 +450,8 @@ fn verifier_profile_only_admin_and_only_registered_verifiers() {
             .try_set_verifier_profile(&s.admin, &s.verifier, &profile);
     assert_eq!(res.unwrap_err(), Err(InvokeError::Abort));
 
-    // Reject URI exceeding MAX_URI_LENGTH (256)
-    let long_uri = String::from_str(
-        &s.env,
-        "https://example.com/very-long-verifier-profile-uri-exceeding-two-hundred-and-fifty-six-bytes-limit-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding-padding",
-    );
+    // Reject URI exceeding MAX_URI_LENGTH (500)
+    let long_uri = String::from_str(&s.env, &"a".repeat(501));
     assert_eq!(
         s.client
             .try_set_verifier_profile(&s.admin, &s.verifier, &long_uri),

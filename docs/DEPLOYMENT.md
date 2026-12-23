@@ -160,7 +160,7 @@ The examples below cover the core contract flows and can be pasted into a termin
 ### Argument formatting
 
 - **Addresses** are `G...` strkeys. Resolve a keystore identity to its address with `$(stellar keys address <identity>)`.
-- **Strings** (`metadata_uri`, `proof_uri`) are quoted UTF-8 and are limited to 256 bytes, for example `--proof_uri "ipfs://bafy..."`.
+- **Strings** (`metadata_uri`, `proof_uri`) are quoted UTF-8 and are limited to 500 bytes, for example `--proof_uri "ipfs://bafy..."`.
 - **Vectors** are JSON arrays written in single quotes: `--milestones '[5000000000, 5000000000]'`, `--milestone_due_dates '[1751328000, 1767225600]'`.
 - **Enums** use the variant name, not a number: `--kind Emergency` or `--kind Climate`.
 - **Amounts** are integers in the token's smallest unit (stroops): `1 XLM = 10000000`, so `100 XLM = 1000000000`.

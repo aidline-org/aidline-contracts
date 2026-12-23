@@ -102,7 +102,7 @@ stellar contract deploy \
 
 ### `create_campaign`
 
-Creates a new campaign. The total campaign goal is calculated as the sum of all milestone amounts. The `verifier` must not equal the `creator` or `beneficiary`, and `metadata_uri` cannot exceed 256 bytes.
+Creates a new campaign. The total campaign goal is calculated as the sum of all milestone amounts. The `verifier` must not equal the `creator` or `beneficiary`, and `metadata_uri` cannot exceed 500 bytes.
 
 ```sh
 stellar contract invoke \
@@ -158,7 +158,7 @@ stellar contract invoke \
 
 ### `approve_milestone`
 
-Called by the campaign's registered verifier to release the next milestone payout to the beneficiary. `proof_uri` must not exceed 256 bytes.
+Called by the campaign's registered verifier to release the next milestone payout to the beneficiary. `proof_uri` must not exceed 500 bytes.
 
 ```sh
 stellar contract invoke \
