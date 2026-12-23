@@ -2831,9 +2831,11 @@ impl Aidline {
     /// Records a verifier's rejection of the next pending milestone with a structured reason code
     /// and an explanatory details URI.
     ///
-    /// Only the campaign's registered verifier may call this. Does not move funds or advance
-    /// milestone progress. If `reason` corresponds to [`RejectionReason::FraudDetected`] (`2`),
-    /// the campaign is immediately cancelled so donors can reclaim unreleased funds.
+    /// The campaign's primary verifier may call this. For multisig campaigns,
+    /// use [`reject_milestone_as`] to identify the verifier signing the rejection.
+    /// Does not move funds or advance milestone progress. If `reason` corresponds
+    /// to [`RejectionReason::FraudDetected`] (`2`), the campaign is immediately
+    /// cancelled so donors can reclaim unreleased funds.
     /// Emits [`MilestoneRejected`] (and [`CampaignCancelled`] when fraud is reported).
     ///
     /// # Errors
@@ -2850,6 +2852,35 @@ impl Aidline {
         reason: u32,
         details_uri: String,
     ) -> Result<(), Error> {
+        Self::reject_milestone_inner(env, campaign_id, None, reason, details_uri)
+    }
+
+    /// Records a rejection of the next pending milestone by an assigned verifier.
+    ///
+    /// Any registered verifier in a multisig campaign may reject a milestone,
+    /// independently of the approval threshold. Emits [`MilestoneRejected`].
+    ///
+    /// # Errors
+    /// - [`Error::NotVerifier`]: `verifier` is not assigned to the campaign or is
+    ///   no longer registered.
+    /// - See [`reject_milestone`] for the remaining errors and fraud behavior.
+    pub fn reject_milestone_as(
+        env: Env,
+        campaign_id: u64,
+        verifier: Address,
+        reason: u32,
+        details_uri: String,
+    ) -> Result<(), Error> {
+        Self::reject_milestone_inner(env, campaign_id, Some(verifier), reason, details_uri)
+    }
+
+    fn reject_milestone_inner(
+        env: Env,
+        campaign_id: u64,
+        verifier: Option<Address>,
+        reason: u32,
+        details_uri: String,
+    ) -> Result<(), Error> {
         Self::ensure_current_schema(&env)?;
         if details_uri.len() > MAX_URI_LENGTH {
             return Err(Error::UriTooLong);
@@ -2859,9 +2890,10 @@ impl Aidline {
             RejectionReason::from_code(reason).ok_or(Error::InvalidRejectionReason)?;
 
         let mut campaign = storage::campaign(&env, campaign_id)?;
-        campaign.verifier.require_auth();
+        let verifier = verifier.unwrap_or(campaign.verifier.clone());
+        verifier.require_auth();
 
-        if !storage::is_verifier(&env, &campaign.verifier) {
+        if !campaign.verifiers.contains(&verifier) || !storage::is_verifier(&env, &verifier) {
             return Err(Error::NotVerifier);
         }
 
@@ -2875,14 +2907,13 @@ impl Aidline {
         MilestoneRejected {
             campaign_id,
             milestone_index: index,
-            verifier: campaign.verifier.clone(),
+            verifier: verifier.clone(),
             reason,
             details_uri,
         }
         .publish(&env);
 
         if rejection_reason == RejectionReason::FraudDetected {
-            let verifier = campaign.verifier.clone();
             Self::cancel_campaign_state(&env, &mut campaign, Some(&verifier));
         }
 
