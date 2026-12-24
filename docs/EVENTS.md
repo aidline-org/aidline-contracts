@@ -20,7 +20,7 @@ All entity-scoped events follow a uniform topic hierarchy:
 | `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri, cumulative_released, is_completed)` | `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone` |
-| `MilestoneRejected` | `ml_rej` | `(symbol, campaign_id, milestone_index)` | `(verifier, reason, details_uri)` | `reject_milestone` |
+| `MilestoneRejected` | `ml_rej` | `(symbol, campaign_id, milestone_index)` | `(verifier, reason, details_uri)` | `reject_milestone`, `reject_milestone_as` |
 | `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `CampaignCancelledWithReason` | `canceled` | `(symbol, campaign_id)` | `(caller, reason_uri, unreleased_amount)` | `cancel_campaign_with_reason` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
@@ -113,7 +113,7 @@ Emitted when a verifier rejects a pending milestone, providing the verifier addr
   5. `details_uri: String`
 - **Topics**: `(symbol_short!("ml_rej"), campaign_id: u64, milestone_index: u32)`
 - **Data**: `(verifier: Address, reason: u32, details_uri: String)`
-- **Emitted by**: `reject_milestone`
+- **Emitted by**: `reject_milestone`, `reject_milestone_as`
 
 ### 5. `CampaignCancelled`
 Emitted when a campaign is stopped early, opening pro-rata refunds of the remaining unreleased escrow balance.
@@ -123,7 +123,7 @@ Emitted when a campaign is stopped early, opening pro-rata refunds of the remain
   3. `unreleased_amount: i128`
 - **Topics**: `(symbol_short!("canceled"), campaign_id: u64)`
 - **Data**: `(caller: Address, unreleased_amount: i128)`
-- **Emitted by**: `cancel_campaign`, `reject_milestone` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
+- **Emitted by**: `cancel_campaign`, `reject_milestone` or `reject_milestone_as` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
 
 ### 5a. `CampaignCancelledWithReason`
 Emitted when a creator or admin stops a campaign and records an off-chain reason URI. Carries the same unreleased escrow figure as `CampaignCancelled` so indexers can reconcile both cancellation paths (#328).

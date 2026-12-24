@@ -186,6 +186,93 @@ fn multisig_milestone_release_requires_threshold() {
 }
 
 #[test]
+fn any_assigned_multisig_verifier_can_reject_a_milestone() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
+
+    let s = Setup::new();
+    let v2 = Address::generate(&s.env);
+    let v3 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+    s.client.add_verifier(&s.admin, &v3);
+
+    let verifiers = vec![&s.env, s.verifier.clone(), v2.clone(), v3];
+    let id = s.client.create_multisig_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &verifiers,
+        &2,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://multisig-rejection"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 500],
+    );
+    let donor = s.donor(500);
+    s.client.donate(&donor, &id, &500);
+
+    let reason = crate::RejectionReason::IncompleteWork as u32;
+    let details_uri = String::from_str(&s.env, "ipfs://incomplete-work");
+    s.client
+        .reject_milestone_as(&id, &v2, &reason, &details_uri);
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let topic2 = Val::try_from_val(&s.env, &body.topics[2])
+                .ok()
+                .and_then(|v| u32::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(Address, u32, String)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("ml_rej"))
+                && topic1 == Some(id)
+                && topic2 == Some(0)
+                && data == Some((v2.clone(), reason, details_uri.clone()))
+        }),
+        "MilestoneRejected event should include the second verifier"
+    );
+}
+
+#[test]
+fn multisig_emergency_campaign_cannot_fast_track_without_threshold() {
+    let s = Setup::new();
+    let v2 = Address::generate(&s.env);
+    let v3 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+    s.client.add_verifier(&s.admin, &v3);
+
+    let verifiers = vec![&s.env, s.verifier.clone(), v2, v3];
+    let id = s.client.create_multisig_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &verifiers,
+        &2,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://multisig-emergency"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 300, 700],
+    );
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+
+    assert_eq!(
+        s.client.try_emergency_fast_track(&id),
+        Err(Ok(Error::Unauthorized))
+    );
+    assert_eq!(s.client.get_campaign(&id).released, 0);
+    assert_eq!(s.token.balance(&s.beneficiary), 0);
+}
+
+#[test]
 fn single_verifier_campaign_works_unchanged() {
     let s = Setup::new();
     let id = s.campaign(); // 3 milestones: 300, 300, 400

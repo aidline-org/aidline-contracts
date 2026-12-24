@@ -60,12 +60,22 @@ use events::{
 const MAX_MILESTONES: u32 = 20;
 /// Maximum bond withdrawal delay in seconds (90 days).
 pub const MAX_BOND_WITHDRAW_DELAY: u64 = 90 * 86_400;
-/// Maximum length in bytes for metadata and proof URIs.
-const MAX_URI_LENGTH: u32 = 256;
+/// Maximum length in bytes for campaign metadata, proof, and related URIs.
+const MAX_URI_LENGTH: u32 = 500;
 /// Maximum length in bytes for milestone proof URIs.
-pub const MAX_PROOF_URI_LENGTH: u32 = 500;
+pub const MAX_PROOF_URI_LENGTH: u32 = MAX_URI_LENGTH;
 /// Maximum length in bytes for campaign metadata URIs.
-pub const MAX_METADATA_URI_LENGTH: u32 = 500;
+pub const MAX_METADATA_URI_LENGTH: u32 = MAX_URI_LENGTH;
+
+fn is_blank_or_invalid_uri(uri: &String) -> bool {
+    uri.is_empty()
+        || uri.len() > MAX_URI_LENGTH
+        || uri
+            .to_bytes()
+            .iter()
+            .all(|byte| !byte.is_ascii() || byte.is_ascii_whitespace() || byte.is_ascii_control())
+}
+
 /// Minimum donation amount accepted by the contract to eliminate storage dust spam.
 pub const MIN_DONATION_AMOUNT: i128 = 10;
 /// Maximum matching ratio (100 % = 10 000 bps).
@@ -1178,7 +1188,7 @@ impl Aidline {
         if options.min_donation < 0 {
             return Err(Error::InvalidAmount);
         }
-        if metadata_uri.is_empty() || metadata_uri.len() > MAX_METADATA_URI_LENGTH {
+        if is_blank_or_invalid_uri(&metadata_uri) {
             return Err(Error::InvalidMetadataUri);
         }
         if options.verifiers.contains(&creator)
@@ -1333,7 +1343,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: `beneficiary` is the contract address itself.
     /// - [`Error::InvalidMetadataUri`]: `metadata_uri` is empty or exceeds
-    ///   [`MAX_METADATA_URI_LENGTH`] bytes.
+    ///   [`MAX_URI_LENGTH`] bytes.
     /// - [`Error::ConflictOfInterest`]: `verifier` is equal to `creator` or
     ///   `beneficiary`.
     /// - [`Error::NotVerifier`]: `verifier` is not currently registered.
@@ -1831,7 +1841,8 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
-    /// - [`Error::InvalidMetadataUri`]: `new_metadata_uri` is empty.
+    /// - [`Error::InvalidMetadataUri`]: `new_metadata_uri` is empty or contains
+    ///   only whitespace or control characters.
     /// - [`Error::UriTooLong`]: `new_metadata_uri` exceeds [`MAX_URI_LENGTH`] bytes.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`]: campaign is not currently active.
@@ -1852,6 +1863,10 @@ impl Aidline {
         }
         if new_metadata_uri.len() > MAX_URI_LENGTH {
             return Err(Error::UriTooLong);
+        }
+
+        if is_blank_or_invalid_uri(&new_metadata_uri) {
+            return Err(Error::InvalidMetadataUri);
         }
 
         if campaign.raised > 0 {
@@ -2682,6 +2697,9 @@ impl Aidline {
         Self::ensure_current_schema(&env)?;
         let mut campaign = storage::campaign(&env, campaign_id)?;
         campaign.verifier.require_auth();
+        if campaign.threshold > 1 {
+            return Err(Error::Unauthorized);
+        }
 
         if storage::is_paused(&env) {
             return Err(Error::Paused);
@@ -2808,7 +2826,8 @@ impl Aidline {
     /// identify and authorize which verifier is signing.
     ///
     /// # Errors
-    /// - [`Error::InvalidProofUri`]: `proof_uri` is empty or exceeds [`MAX_PROOF_URI_LENGTH`] bytes.
+    /// - [`Error::InvalidProofUri`]: `proof_uri` is empty, whitespace-only, or
+    ///   exceeds [`MAX_URI_LENGTH`] bytes.
     /// - [`Error::Unauthorized`]: campaign has multiple verifiers requiring specific authorization.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::NotVerifier`]: the campaign's verifier is no longer registered.
@@ -2818,7 +2837,7 @@ impl Aidline {
     /// - [`Error::TokenTransferFailed`]: transferring the milestone payout or
     ///   platform fee failed (e.g. asset contract restrictions).
     pub fn approve_milestone(env: Env, campaign_id: u64, proof_uri: String) -> Result<i128, Error> {
-        if proof_uri.is_empty() || proof_uri.len() > MAX_PROOF_URI_LENGTH {
+        if is_blank_or_invalid_uri(&proof_uri) {
             return Err(Error::InvalidProofUri);
         }
         let campaign = storage::campaign(&env, campaign_id)?;
@@ -2831,9 +2850,11 @@ impl Aidline {
     /// Records a verifier's rejection of the next pending milestone with a structured reason code
     /// and an explanatory details URI.
     ///
-    /// Only the campaign's registered verifier may call this. Does not move funds or advance
-    /// milestone progress. If `reason` corresponds to [`RejectionReason::FraudDetected`] (`2`),
-    /// the campaign is immediately cancelled so donors can reclaim unreleased funds.
+    /// The campaign's primary verifier may call this. For multisig campaigns,
+    /// use [`reject_milestone_as`] to identify the verifier signing the rejection.
+    /// Does not move funds or advance milestone progress. If `reason` corresponds
+    /// to [`RejectionReason::FraudDetected`] (`2`), the campaign is immediately
+    /// cancelled so donors can reclaim unreleased funds.
     /// Emits [`MilestoneRejected`] (and [`CampaignCancelled`] when fraud is reported).
     ///
     /// # Errors
@@ -2850,6 +2871,35 @@ impl Aidline {
         reason: u32,
         details_uri: String,
     ) -> Result<(), Error> {
+        Self::reject_milestone_inner(env, campaign_id, None, reason, details_uri)
+    }
+
+    /// Records a rejection of the next pending milestone by an assigned verifier.
+    ///
+    /// Any registered verifier in a multisig campaign may reject a milestone,
+    /// independently of the approval threshold. Emits [`MilestoneRejected`].
+    ///
+    /// # Errors
+    /// - [`Error::NotVerifier`]: `verifier` is not assigned to the campaign or is
+    ///   no longer registered.
+    /// - See [`reject_milestone`] for the remaining errors and fraud behavior.
+    pub fn reject_milestone_as(
+        env: Env,
+        campaign_id: u64,
+        verifier: Address,
+        reason: u32,
+        details_uri: String,
+    ) -> Result<(), Error> {
+        Self::reject_milestone_inner(env, campaign_id, Some(verifier), reason, details_uri)
+    }
+
+    fn reject_milestone_inner(
+        env: Env,
+        campaign_id: u64,
+        verifier: Option<Address>,
+        reason: u32,
+        details_uri: String,
+    ) -> Result<(), Error> {
         Self::ensure_current_schema(&env)?;
         if details_uri.len() > MAX_URI_LENGTH {
             return Err(Error::UriTooLong);
@@ -2859,9 +2909,10 @@ impl Aidline {
             RejectionReason::from_code(reason).ok_or(Error::InvalidRejectionReason)?;
 
         let mut campaign = storage::campaign(&env, campaign_id)?;
-        campaign.verifier.require_auth();
+        let verifier = verifier.unwrap_or(campaign.verifier.clone());
+        verifier.require_auth();
 
-        if !storage::is_verifier(&env, &campaign.verifier) {
+        if !campaign.verifiers.contains(&verifier) || !storage::is_verifier(&env, &verifier) {
             return Err(Error::NotVerifier);
         }
 
@@ -2875,14 +2926,13 @@ impl Aidline {
         MilestoneRejected {
             campaign_id,
             milestone_index: index,
-            verifier: campaign.verifier.clone(),
+            verifier: verifier.clone(),
             reason,
             details_uri,
         }
         .publish(&env);
 
         if rejection_reason == RejectionReason::FraudDetected {
-            let verifier = campaign.verifier.clone();
             Self::cancel_campaign_state(&env, &mut campaign, Some(&verifier));
         }
 
@@ -2895,7 +2945,7 @@ impl Aidline {
         verifier: Address,
         proof_uri: String,
     ) -> Result<i128, Error> {
-        if proof_uri.is_empty() || proof_uri.len() > MAX_PROOF_URI_LENGTH {
+        if is_blank_or_invalid_uri(&proof_uri) {
             return Err(Error::InvalidProofUri);
         }
         Self::ensure_current_schema(env)?;

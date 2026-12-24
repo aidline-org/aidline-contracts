@@ -214,10 +214,10 @@ pub enum Error {
     /// - **Resolution:** Specify a new deadline strictly greater than the current deadline and at most 30 days (`2_592_000` seconds) beyond it.
     InvalidDeadlineExtension = 34,
 
-    /// Supplied URI (`profile_uri`, `new_metadata_uri`, `details_uri`, or `reason_uri`) exceeds the 256-byte `MAX_URI_LENGTH` limit.
+    /// Supplied URI (`metadata_uri`, `proof_uri`, `profile_uri`, `new_metadata_uri`, `details_uri`, or `reason_uri`) exceeds the 500-byte `MAX_URI_LENGTH` limit.
     ///
     /// - **HTTP/RPC equivalence:** `400 Bad Request` / `413 Payload Too Large`.
-    /// - **Resolution:** Shorten the URI (e.g. use a compact IPFS CID or shortened HTTPS path) to at most 256 bytes.
+    /// - **Resolution:** Shorten the URI (e.g. use a compact IPFS CID or shortened HTTPS path) to at most 500 bytes.
     UriTooLong = 35,
 
     /// Assigned verifier (or a verifier in a multisig set) is also the campaign `creator` or `beneficiary`.
@@ -346,7 +346,7 @@ pub enum Error {
     /// - **Resolution:** Pass a `stream_days` vector with exactly one `u32` duration entry per milestone (`0` for lump sum).
     InvalidStream = 56,
 
-    /// Milestone `proof_uri` is empty or exceeds `MAX_PROOF_URI_LENGTH` (500 bytes).
+    /// Milestone `proof_uri` is empty, whitespace-only, or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
     ///
     /// - **HTTP/RPC equivalence:** `400 Bad Request` / `422 Unprocessable Entity`.
     /// - **Resolution:** Supply a non-empty `proof_uri` between `1` and `500` bytes.
@@ -358,10 +358,10 @@ pub enum Error {
     /// - **Resolution:** Use a valid code: `1` (`IncompleteWork`), `2` (`FraudDetected`), `3` (`InsufficientProof`), or `4` (`BudgetExceeded`).
     InvalidRejectionReason = 58,
 
-    /// Campaign `metadata_uri` is empty (on creation or update) or exceeds `MAX_METADATA_URI_LENGTH` (500 bytes on creation).
+    /// Campaign `metadata_uri` is empty or whitespace-only (on creation or update), or exceeds the shared `MAX_URI_LENGTH` (500 bytes).
     ///
     /// - **HTTP/RPC equivalence:** `400 Bad Request` / `422 Unprocessable Entity`.
-    /// - **Resolution:** Provide a non-empty `metadata_uri` (`1..=500` bytes on creation, `1..=256` bytes on `update_metadata`).
+    /// - **Resolution:** Provide a non-empty `metadata_uri` between 1 and 500 bytes on creation or update.
     InvalidMetadataUri = 59,
 
     /// `propose_milestone_approval` was called on a campaign with `challenge_window == 0`.

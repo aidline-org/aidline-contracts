@@ -56,7 +56,7 @@ A pre-funded token deposit created by a sponsor that automatically matches incom
 
 ### Milestone
 A discrete delivery stage within a campaign associated with a required funding amount. Milestones are paid out sequentially to the beneficiary only after verifier verification.
-- **Related functions**: [`approve_milestone`](../contracts/aidline/src/lib.rs), [`approve_milestone_multisig`](../contracts/aidline/src/lib.rs), [`reject_milestone`](../contracts/aidline/src/lib.rs)
+- **Related functions**: [`approve_milestone`](../contracts/aidline/src/lib.rs), [`approve_milestone_multisig`](../contracts/aidline/src/lib.rs), [`reject_milestone`](../contracts/aidline/src/lib.rs), [`reject_milestone_as`](../contracts/aidline/src/lib.rs)
 - **Reference**: [Architecture: Goals](ARCHITECTURE.md#goals)
 
 ### Milestone Approval
@@ -116,7 +116,7 @@ The operation that bumps the Time-To-Live (storage expiration) of persistent Sor
 
 ### Verifier
 A trusted entity (auditor, engineering firm, community representative) registered by the admin to inspect delivery evidence and approve milestone disbursements. Verifiers cannot be the campaign creator or beneficiary.
-- **Related functions**: [`add_verifier`](../contracts/aidline/src/lib.rs), [`register_with_bond`](../contracts/aidline/src/lib.rs), [`approve_milestone`](../contracts/aidline/src/lib.rs), [`reject_milestone`](../contracts/aidline/src/lib.rs)
+- **Related functions**: [`add_verifier`](../contracts/aidline/src/lib.rs), [`register_with_bond`](../contracts/aidline/src/lib.rs), [`approve_milestone`](../contracts/aidline/src/lib.rs), [`reject_milestone`](../contracts/aidline/src/lib.rs), [`reject_milestone_as`](../contracts/aidline/src/lib.rs)
 - **Reference**: [Architecture: Roles](ARCHITECTURE.md#roles)
 
 ### Verifier Bond

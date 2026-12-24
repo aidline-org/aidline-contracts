@@ -342,11 +342,8 @@ fn reject_milestone_rejects_long_reason_uri() {
     let s = Setup::new();
     let id = s.campaign();
 
-    // 257-byte string exceeds MAX_URI_LENGTH (256)
-    let long_uri = String::from_str(
-        &s.env,
-        "https://example.com/very/long/rejection/path/that/exceeds/the/maximum/allowed/length/of/two/hundred/and/fifty/six/bytes/---------------------------------------------------------------------------------------------------------------------------------------------",
-    );
+    // 501-byte string exceeds MAX_URI_LENGTH (500)
+    let long_uri = String::from_str(&s.env, &"a".repeat(501));
     let res = s.client.try_reject_milestone(
         &id,
         &(crate::RejectionReason::BudgetExceeded as u32),

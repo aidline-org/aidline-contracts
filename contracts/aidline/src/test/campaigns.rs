@@ -125,6 +125,32 @@ fn rejects_invalid_metadata_uri() {
     );
     assert_eq!(res_empty, Err(Ok(Error::InvalidMetadataUri)));
 
+    let blank_uri = String::from_str(&s.env, " \t\n");
+    let res_blank = s.client.try_create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &blank_uri,
+        &future,
+        &vec![&s.env, 100],
+    );
+    assert_eq!(res_blank, Err(Ok(Error::InvalidMetadataUri)));
+
+    let control_uri = String::from_str(&s.env, "\u{0000}\u{0001}\u{007f}");
+    let res_control = s.client.try_create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &control_uri,
+        &future,
+        &vec![&s.env, 100],
+    );
+    assert_eq!(res_control, Err(Ok(Error::InvalidMetadataUri)));
+
     // 501 bytes should fail with InvalidMetadataUri
     let long_str = "a".repeat(501);
     let long_uri = String::from_str(&s.env, &long_str);
@@ -224,6 +250,11 @@ fn rejects_invalid_proof_uri() {
     let empty_proof = String::from_str(&s.env, "");
     let res_empty = s.client.try_approve_milestone(&id, &empty_proof);
     assert_eq!(res_empty, Err(Ok(Error::InvalidProofUri)));
+    assert!(!has_released_event(&s));
+
+    let blank_proof = String::from_str(&s.env, " \t\n");
+    let res_blank = s.client.try_approve_milestone(&id, &blank_proof);
+    assert_eq!(res_blank, Err(Ok(Error::InvalidProofUri)));
     assert!(!has_released_event(&s));
 
     // 501 bytes should fail with InvalidProofUri
